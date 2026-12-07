@@ -80,6 +80,15 @@
                     <p><strong>Foto KTP / Bukti DP:</strong> <span id="ov-ktp">-</span></p>
                 </div>
 
+                <!-- TOMBOL AKTIVASI KONTRAK JIKA STATUS KAMAR = BOOKING (DP AWAL) -->
+                <div id="ov-activate-booking-box" class="hidden bg-emerald-50 p-3.5 rounded-xl border border-emerald-200 text-xs space-y-2">
+                    <p class="font-bold text-emerald-900">✅ Penghuni DP Sudah Masuk / Mulai Kontrak?</p>
+                    <p class="text-emerald-800">Klik tombol di bawah untuk mengaktifkan kontrak sewa (nama & tanggal mulai otomatis terisi dari data DP).</p>
+                    <button type="button" onclick="activateBookingToContract()" class="w-full py-2 bg-emerald-600 text-white rounded-lg font-semibold hover:bg-emerald-700 transition">
+                        Mulai Kontrak & Isi Jatuh Tempo
+                    </button>
+                </div>
+
                 <!-- KOTAK NEXT BOOKING / DP SUSULAN (KHUSUS KAMAR TERISI) -->
                 <div id="ov-next-booking-box" class="hidden bg-orange-50 p-3.5 rounded-xl border border-orange-200 text-xs space-y-2">
                     <div class="flex justify-between items-center">
@@ -102,8 +111,13 @@
                 </div>
             </div>
 
-            <!-- VIEW 2: FORM ISI PENGHUNI BARU / EDIT PROFIL PENYEWA -->
+            <!-- VIEW 2: FORM ISI PENGHUNI BARU / EDIT PROFIL PENYEWA / AKTIVASI DP -->
             <form id="room-form" onsubmit="saveRoomData(event)" class="space-y-4 hidden">
+                <div id="activate-dp-banner" class="hidden bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-xs text-emerald-900">
+                    <p class="font-bold">Aktivasi Kontrak dari Data DP</p>
+                    <p class="mt-0.5">Nama dan tanggal mulai sudah diisi otomatis dari data DP. Silakan tentukan <strong>Jatuh Tempo Akhir</strong> dan status pembayaran periode pertama.</p>
+                </div>
+
                 <div id="form-new-tenant-fields" class="space-y-4">
                     <div>
                         <label class="block text-sm font-medium text-gray-700">Tipe Pengisian / Status Kamar</label>
@@ -161,7 +175,7 @@
                 </div>
             </form>
 
-            <!-- VIEW 2B: FORM PERPANJANG SEWA FLEKSIBEL (2 MINGGU / 1 BULAN / DLL) -->
+            <!-- VIEW 2B: FORM PERPANJANG SEWA FLEKSIBEL -->
             <form id="extend-form" onsubmit="saveExtendPeriod(event)" class="space-y-4 hidden">
                 <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-xs text-emerald-900">
                     <p class="font-bold">Tambah Periode Perpanjangan Baru</p>
@@ -198,7 +212,7 @@
                 </div>
             </form>
 
-            <!-- VIEW 2B-EDIT: FORM EDIT RIWAYAT PERIODE KONTRAK (AUTO RENTANG TANGGAL) -->
+            <!-- VIEW 2B-EDIT: FORM EDIT RIWAYAT PERIODE KONTRAK -->
             <form id="edit-period-form" onsubmit="saveEditedPeriod(event)" class="space-y-4 hidden">
                 <div class="bg-blue-50 p-3 rounded-xl border border-blue-200 text-xs text-blue-900">
                     <p class="font-bold">Edit Riwayat Periode</p>
@@ -314,8 +328,10 @@
         let activeBuilding = 'Omah Gading';
         let selectedRoomNumber = '';
         let currentTenantData = null;
+        let currentRoomStatus = 'Kosong';
         let currentPaymentsList = [];
         let isEditingExistingTenant = false;
+        let isActivatingFromDp = false;
         let tenantMap = {};
 
         const MONTH_NAMES_ID = [
@@ -355,6 +371,12 @@
             const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
             const dd = String(dateObj.getDate()).padStart(2, '0');
             return `${yyyy}-${mm}-${dd}`;
+        }
+
+        function stripDpLabelFromName(fullName) {
+            if (!fullName) return '';
+            // Menghapus keterangan "(DP ...)" jika sebelumnya tersimpan di nama saat status Booking
+            return fullName.replace(/\s*\(DP[^)]*\)\s*$/i, '').trim();
         }
 
         function extractEndDateFromLabel(label) {
@@ -618,8 +640,13 @@
                     badgeText = 'Sudah DP';
                     badgeColor = 'bg-orange-200 text-orange-900';
 
-                    if (tenant && tenant.start_date) {
-                        dueDateHtml = `<span class="text-[10px] mt-1 font-medium opacity-80">Masuk: ${formatShortDate(tenant.start_date)}</span>`;
+                    if (tenant) {
+                        const cleanName = stripDpLabelFromName(tenant.name);
+                        const startText = tenant.start_date ? formatShortDate(tenant.start_date) : '-';
+                        dueDateHtml = `
+                            <span class="text-[10px] mt-1 font-bold text-center leading-tight">${cleanName}</span>
+                            <span class="text-[9px] mt-0.5 font-medium opacity-85">Mulai: ${startText}</span>
+                        `;
                     }
                 } else {
                     let isOverdue = false;
@@ -677,7 +704,8 @@
                     }
 
                     if (tenant && tenant.next_tenant_name) {
-                        nextDpBadgeHtml = `<span class="mt-1 bg-orange-200 text-orange-950 text-[9px] font-bold px-2 py-0.5 rounded border border-orange-400 text-center">🔜 Next DP: ${tenant.next_tenant_name}</span>`;
+                        const nextStartLabel = tenant.next_plan_date ? ` (${formatShortDate(tenant.next_plan_date)})` : '';
+                        nextDpBadgeHtml = `<span class="mt-1 bg-orange-200 text-orange-950 text-[9px] font-bold px-2 py-0.5 rounded border border-orange-400 text-center leading-tight">🔜 Next DP: ${tenant.next_tenant_name}${nextStartLabel}</span>`;
                     }
                 }
                 
@@ -731,8 +759,9 @@
             const { data: payments } = await _supabase.from('payments').select('*').eq('room_number', roomNumber).order('due_date', { ascending: true });
 
             currentTenantData = tenant;
+            currentRoomStatus = roomData ? roomData.status : 'Kosong';
             currentPaymentsList = payments || [];
-            const isBooking = roomData && roomData.status === 'Booking';
+            const isBooking = currentRoomStatus === 'Booking';
 
             if (tenant) {
                 document.getElementById('ov-name').innerText = tenant.name || '-';
@@ -742,6 +771,7 @@
                     document.getElementById('ov-period').innerText = formatDate(tenant.start_date);
                     document.getElementById('ov-payments-section').classList.add('hidden');
                     document.getElementById('ov-next-booking-box').classList.add('hidden');
+                    document.getElementById('ov-activate-booking-box').classList.remove('hidden');
                 } else {
                     document.getElementById('ov-period-label').innerText = 'Periode Sewa Keseluruhan:';
                     const formattedStart = formatDate(tenant.start_date);
@@ -749,6 +779,7 @@
                     document.getElementById('ov-period').innerText = `${formattedStart} s/d ${formattedEnd}`;
                     document.getElementById('ov-payments-section').classList.remove('hidden');
                     document.getElementById('ov-next-booking-box').classList.remove('hidden');
+                    document.getElementById('ov-activate-booking-box').classList.add('hidden');
                     
                     const payListContainer = document.getElementById('ov-payments-list');
                     payListContainer.innerHTML = '';
@@ -783,12 +814,17 @@
                     if (tenant.next_tenant_name) {
                         btnAddNext.innerText = 'Edit Next DP';
                         nextContent.innerHTML = `
-                            <div class="bg-white p-2 rounded border border-orange-200 flex justify-between items-center mt-1">
-                                <div>
-                                    <p class="font-bold text-gray-900">👤 ${tenant.next_tenant_name} ${tenant.next_dp_info ? `(${tenant.next_dp_info})` : ''}</p>
-                                    <p class="text-[11px] text-gray-600">Rencana Masuk: ${formatDate(tenant.next_plan_date)}</p>
+                            <div class="bg-white p-2.5 rounded border border-orange-200 space-y-2 mt-1">
+                                <div class="flex justify-between items-start gap-2">
+                                    <div>
+                                        <p class="font-bold text-gray-900">👤 ${tenant.next_tenant_name} ${tenant.next_dp_info ? `<span class="font-normal text-orange-800">(${tenant.next_dp_info})</span>` : ''}</p>
+                                        <p class="text-[11px] text-gray-600">Rencana Mulai Kontrak: <strong>${formatDate(tenant.next_plan_date)}</strong></p>
+                                    </div>
+                                    <button type="button" onclick="removeNextDp()" class="px-2 py-1 bg-red-100 text-red-700 rounded text-[10px] font-semibold hover:bg-red-200 shrink-0">Hapus</button>
                                 </div>
-                                <button type="button" onclick="removeNextDp()" class="px-2 py-1 bg-red-100 text-red-700 rounded text-[10px] font-semibold hover:bg-red-200">Hapus DP</button>
+                                <button type="button" onclick="activateNextDpToContract()" class="w-full py-1.5 bg-emerald-600 text-white rounded font-semibold hover:bg-emerald-700 transition text-[11px]">
+                                    ✅ Mulai Kontrak Penghuni Baru Ini
+                                </button>
                             </div>
                         `;
                     } else {
@@ -810,7 +846,95 @@
             }
         };
 
-        // --- EDIT RIWAYAT PERIODE KONTRAK (AUTO RENTANG TANGGAL & SINKRON JATUH TEMPO) ---
+        // --- AKTIVASI KONTRAK DARI DP AWAL (KAMAR BOOKING) ---
+        window.activateBookingToContract = function() {
+            if (!currentTenantData) return;
+            hideAllModalViews();
+            document.getElementById('room-form').classList.remove('hidden');
+            document.getElementById('ktp-file').value = '';
+
+            isEditingExistingTenant = false;
+            isActivatingFromDp = true;
+
+            document.getElementById('activate-dp-banner').classList.remove('hidden');
+            document.getElementById('form-new-tenant-fields').classList.add('hidden');
+            document.getElementById('dp-amount-container').classList.add('hidden');
+            document.getElementById('contract-initial-fields').classList.remove('hidden');
+            document.getElementById('date-range-container').classList.remove('hidden');
+            document.getElementById('single-date-container').classList.add('hidden');
+            document.getElementById('payment-status-container').classList.remove('hidden');
+
+            document.getElementById('input-type').value = 'Terisi';
+            document.getElementById('tenant-name').value = stripDpLabelFromName(currentTenantData.name);
+            document.getElementById('start-date').value = currentTenantData.start_date ? String(currentTenantData.start_date).split('T')[0] : toIsoDateStr(new Date());
+            document.getElementById('end-date').value = '';
+            document.getElementById('payment-status').value = 'Lunas';
+
+            document.getElementById('start-date').required = true;
+            document.getElementById('end-date').required = true;
+            document.getElementById('plan-date').required = false;
+        };
+
+        // --- AKTIVASI KONTRAK DARI NEXT DP (DP SUSULAN DI KAMAR TERISI) ---
+        window.activateNextDpToContract = async function() {
+            if (!currentTenantData || !currentTenantData.next_tenant_name) return;
+
+            const confirmShift = confirm(
+                `Penghuni lama (${currentTenantData.name}) akan diarsipkan, dan kamar beralih ke ${currentTenantData.next_tenant_name}. Lanjutkan isi tanggal jatuh tempo kontrak baru?`
+            );
+            if (!confirmShift) return;
+
+            // 1. Arsipkan penghuni lama
+            await _supabase.from('tenant_history').insert([{
+                room_number: selectedRoomNumber,
+                building: activeBuilding,
+                name: currentTenantData.name,
+                start_date: currentTenantData.start_date,
+                end_date: currentTenantData.end_date
+            }]);
+
+            // 2. Hapus KTP lama jika ada
+            if (currentTenantData.id_card_url) {
+                try {
+                    const urlParts = currentTenantData.id_card_url.split('/ktp-photos/');
+                    if (urlParts.length > 1) {
+                        await _supabase.storage.from('ktp-photos').remove([urlParts[1]]);
+                    }
+                } catch (err) {
+                    console.error("Gagal menghapus file lama:", err);
+                }
+            }
+
+            // 3. Bersihkan riwayat pembayaran lama
+            await _supabase.from('payments').delete().eq('room_number', selectedRoomNumber);
+
+            const nextName = currentTenantData.next_tenant_name;
+            const nextStart = currentTenantData.next_plan_date ? String(currentTenantData.next_plan_date).split('T')[0] : toIsoDateStr(new Date());
+
+            // 4. Update data tenant ke penghuni baru (status sementara Booking sampai form kontrak disimpan)
+            await _supabase.from('tenants').update({
+                name: nextName,
+                id_card_url: null,
+                start_date: nextStart,
+                end_date: nextStart,
+                next_tenant_name: null,
+                next_dp_info: null,
+                next_plan_date: null
+            }).eq('room_number', selectedRoomNumber);
+
+            await _supabase.from('rooms').update({ status: 'Booking' }).eq('room_number', selectedRoomNumber);
+            await logActivity(selectedRoomNumber, `Penghuni lama (${currentTenantData.name}) diarsipkan -> Mengaktifkan kontrak baru untuk ${nextName}`);
+
+            // 5. Refresh data lokal & langsung buka form kontrak baru dengan Nama & Mulai Sewa terisi otomatis
+            const { data: updatedTenant } = await _supabase.from('tenants').select('*').eq('room_number', selectedRoomNumber).single();
+            currentTenantData = updatedTenant;
+            currentRoomStatus = 'Booking';
+
+            loadRooms();
+            activateBookingToContract();
+        };
+
+        // --- EDIT RIWAYAT PERIODE KONTRAK ---
         window.syncEditPeriodLabel = function() {
             const startVal = document.getElementById('edit-pay-due-date').value;
             const endVal = document.getElementById('edit-pay-end-date').value;
@@ -971,38 +1095,49 @@
 
             document.getElementById('next-tenant-name').value = currentTenantData?.next_tenant_name || '';
             document.getElementById('next-dp-info').value = currentTenantData?.next_dp_info || '';
-            document.getElementById('next-plan-date').value = currentTenantData?.next_plan_date || currentTenantData?.end_date || '';
+            const defaultNextDate = currentTenantData?.next_plan_date || currentTenantData?.end_date || '';
+            document.getElementById('next-plan-date').value = defaultNextDate ? String(defaultNextDate).split('T')[0] : '';
         };
 
         window.saveNextDp = async function(event) {
             event.preventDefault();
-            const nextName = document.getElementById('next-tenant-name').value;
-            const nextInfo = document.getElementById('next-dp-info').value;
+            const nextName = document.getElementById('next-tenant-name').value.trim();
+            const nextInfo = document.getElementById('next-dp-info').value.trim();
             const nextDate = document.getElementById('next-plan-date').value;
 
-            await _supabase.from('tenants').update({
+            const { error } = await _supabase.from('tenants').update({
                 next_tenant_name: nextName,
-                next_dp_info: nextInfo,
+                next_dp_info: nextInfo || null,
                 next_plan_date: nextDate
             }).eq('room_number', selectedRoomNumber);
 
+            if (error) {
+                alert("Gagal menyimpan Next DP: " + error.message + "\nPastikan kolom next_tenant_name, next_dp_info, dan next_plan_date sudah ditambahkan di tabel tenants.");
+                return;
+            }
+
             await logActivity(selectedRoomNumber, `Mencatat Next DP atas nama ${nextName} (rencana masuk ${nextDate})`);
             alert("Data DP susulan berhasil disimpan!");
-            openModal(selectedRoomNumber);
-            loadRooms();
+            await openModal(selectedRoomNumber);
+            await loadRooms();
         };
 
         window.removeNextDp = async function() {
             if (!confirm("Hapus data calon penghuni DP susulan ini?")) return;
-            await _supabase.from('tenants').update({
+            const { error } = await _supabase.from('tenants').update({
                 next_tenant_name: null,
                 next_dp_info: null,
                 next_plan_date: null
             }).eq('room_number', selectedRoomNumber);
 
+            if (error) {
+                alert("Gagal menghapus Next DP: " + error.message);
+                return;
+            }
+
             await logActivity(selectedRoomNumber, 'Menghapus catatan Next DP');
-            openModal(selectedRoomNumber);
-            loadRooms();
+            await openModal(selectedRoomNumber);
+            await loadRooms();
         };
 
         window.togglePaymentStatus = async function(paymentId, newStatus, roomNumber) {
@@ -1013,7 +1148,7 @@
         };
 
         window.handleInputTypeChange = function() {
-            if (isEditingExistingTenant) return;
+            if (isEditingExistingTenant || isActivatingFromDp) return;
             const type = document.getElementById('input-type').value;
             const dateRange = document.getElementById('date-range-container');
             const singleDate = document.getElementById('single-date-container');
@@ -1043,6 +1178,8 @@
             hideAllModalViews();
             document.getElementById('room-form').classList.remove('hidden');
             document.getElementById('ktp-file').value = '';
+            document.getElementById('activate-dp-banner').classList.add('hidden');
+            isActivatingFromDp = false;
 
             if (currentTenantData) {
                 isEditingExistingTenant = true;
@@ -1064,6 +1201,7 @@
         };
 
         window.cancelEdit = function() {
+            isActivatingFromDp = false;
             if (currentTenantData) {
                 showOverview();
             } else {
@@ -1072,6 +1210,7 @@
         };
 
         window.closeModal = function() {
+            isActivatingFromDp = false;
             document.getElementById('room-modal').classList.add('hidden');
         };
 
@@ -1195,7 +1334,8 @@
                 ktpUrl = publicUrlData.publicUrl;
             }
 
-            if (isEditingExistingTenant && currentTenantData) {
+            // Mode 1: Edit Nama / KTP penyewa aktif
+            if (isEditingExistingTenant && currentTenantData && !isActivatingFromDp) {
                 await _supabase.from('tenants').update({
                     name: name,
                     id_card_url: ktpUrl || currentTenantData.id_card_url || null
@@ -1208,17 +1348,17 @@
                 return;
             }
 
-            const inputType = document.getElementById('input-type').value;
+            const inputType = isActivatingFromDp ? 'Terisi' : document.getElementById('input-type').value;
 
             if (inputType === 'Booking') {
                 const planDate = document.getElementById('plan-date').value;
-                const dpInfo = document.getElementById('dp-info').value;
+                const dpInfo = document.getElementById('dp-info').value.trim();
                 const fullName = dpInfo ? `${name} (${dpInfo})` : name;
 
                 await _supabase.from('tenants').upsert({
                     room_number: selectedRoomNumber,
                     name: fullName,
-                    id_card_url: ktpUrl || undefined,
+                    id_card_url: ktpUrl || null,
                     start_date: planDate,
                     end_date: planDate
                 }, { onConflict: 'room_number' });
@@ -1232,10 +1372,15 @@
                 const endDate = document.getElementById('end-date').value;
                 const initialPaymentStatus = document.getElementById('payment-status').value;
 
+                if (!startDate || !endDate || parseLocalDate(endDate) <= parseLocalDate(startDate)) {
+                    alert('Tanggal jatuh tempo akhir harus lebih besar dari tanggal mulai sewa.');
+                    return;
+                }
+
                 await _supabase.from('tenants').upsert({
                     room_number: selectedRoomNumber,
                     name: name,
-                    id_card_url: ktpUrl || undefined,
+                    id_card_url: ktpUrl || null,
                     start_date: startDate,
                     end_date: endDate
                 }, { onConflict: 'room_number' });
@@ -1258,9 +1403,15 @@
                     await _supabase.from('payments').insert(paymentsInsert);
                 }
 
-                await logActivity(selectedRoomNumber, 'Memperbarui/Mengisi Data Kontrak Awal');
+                await logActivity(
+                    selectedRoomNumber,
+                    isActivatingFromDp
+                        ? `Mengaktifkan kontrak DP atas nama ${name} (${formatDate(startDate)} s/d ${formatDate(endDate)})`
+                        : 'Memperbarui/Mengisi Data Kontrak Awal'
+                );
             }
 
+            isActivatingFromDp = false;
             alert('Data berhasil disimpan!');
             closeModal();
             loadRooms();
