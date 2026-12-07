@@ -375,7 +375,6 @@
 
         function stripDpLabelFromName(fullName) {
             if (!fullName) return '';
-            // Menghapus keterangan "(DP ...)" jika sebelumnya tersimpan di nama saat status Booking
             return fullName.replace(/\s*\(DP[^)]*\)\s*$/i, '').trim();
         }
 
@@ -704,8 +703,8 @@
                     }
 
                     if (tenant && tenant.next_tenant_name) {
-                        const nextStartLabel = tenant.next_plan_date ? ` (${formatShortDate(tenant.next_plan_date)})` : '';
-                        nextDpBadgeHtml = `<span class="mt-1 bg-orange-200 text-orange-950 text-[9px] font-bold px-2 py-0.5 rounded border border-orange-400 text-center leading-tight">🔜 Next DP: ${tenant.next_tenant_name}${nextStartLabel}</span>`;
+                        const nextDateLabel = tenant.next_plan_date ? formatShortDate(tenant.next_plan_date) : '-';
+                        nextDpBadgeHtml = `<span class="mt-1 bg-orange-200 text-orange-950 text-[9px] font-bold px-2 py-0.5 rounded border border-orange-400 text-center leading-tight">🔜 Next DP: ${nextDateLabel}</span>`;
                     }
                 }
                 
@@ -846,7 +845,6 @@
             }
         };
 
-        // --- AKTIVASI KONTRAK DARI DP AWAL (KAMAR BOOKING) ---
         window.activateBookingToContract = function() {
             if (!currentTenantData) return;
             hideAllModalViews();
@@ -875,7 +873,6 @@
             document.getElementById('plan-date').required = false;
         };
 
-        // --- AKTIVASI KONTRAK DARI NEXT DP (DP SUSULAN DI KAMAR TERISI) ---
         window.activateNextDpToContract = async function() {
             if (!currentTenantData || !currentTenantData.next_tenant_name) return;
 
@@ -884,7 +881,6 @@
             );
             if (!confirmShift) return;
 
-            // 1. Arsipkan penghuni lama
             await _supabase.from('tenant_history').insert([{
                 room_number: selectedRoomNumber,
                 building: activeBuilding,
@@ -893,7 +889,6 @@
                 end_date: currentTenantData.end_date
             }]);
 
-            // 2. Hapus KTP lama jika ada
             if (currentTenantData.id_card_url) {
                 try {
                     const urlParts = currentTenantData.id_card_url.split('/ktp-photos/');
@@ -905,13 +900,11 @@
                 }
             }
 
-            // 3. Bersihkan riwayat pembayaran lama
             await _supabase.from('payments').delete().eq('room_number', selectedRoomNumber);
 
             const nextName = currentTenantData.next_tenant_name;
             const nextStart = currentTenantData.next_plan_date ? String(currentTenantData.next_plan_date).split('T')[0] : toIsoDateStr(new Date());
 
-            // 4. Update data tenant ke penghuni baru (status sementara Booking sampai form kontrak disimpan)
             await _supabase.from('tenants').update({
                 name: nextName,
                 id_card_url: null,
@@ -925,7 +918,6 @@
             await _supabase.from('rooms').update({ status: 'Booking' }).eq('room_number', selectedRoomNumber);
             await logActivity(selectedRoomNumber, `Penghuni lama (${currentTenantData.name}) diarsipkan -> Mengaktifkan kontrak baru untuk ${nextName}`);
 
-            // 5. Refresh data lokal & langsung buka form kontrak baru dengan Nama & Mulai Sewa terisi otomatis
             const { data: updatedTenant } = await _supabase.from('tenants').select('*').eq('room_number', selectedRoomNumber).single();
             currentTenantData = updatedTenant;
             currentRoomStatus = 'Booking';
@@ -934,7 +926,6 @@
             activateBookingToContract();
         };
 
-        // --- EDIT RIWAYAT PERIODE KONTRAK ---
         window.syncEditPeriodLabel = function() {
             const startVal = document.getElementById('edit-pay-due-date').value;
             const endVal = document.getElementById('edit-pay-end-date').value;
@@ -1029,7 +1020,6 @@
             loadRooms();
         };
 
-        // --- FITUR PERPANJANG SEWA FLEKSIBEL ---
         window.showExtendForm = function() {
             hideAllModalViews();
             document.getElementById('extend-form').classList.remove('hidden');
@@ -1088,7 +1078,6 @@
             loadRooms();
         };
 
-        // --- FITUR NEXT DP ---
         window.showNextDpForm = function() {
             hideAllModalViews();
             document.getElementById('next-dp-form').classList.remove('hidden');
@@ -1334,7 +1323,6 @@
                 ktpUrl = publicUrlData.publicUrl;
             }
 
-            // Mode 1: Edit Nama / KTP penyewa aktif
             if (isEditingExistingTenant && currentTenantData && !isActivatingFromDp) {
                 await _supabase.from('tenants').update({
                     name: name,
